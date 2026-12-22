@@ -113,6 +113,3 @@ docs/                 flaws, threat model, secrets incident, response plan, evid
 
 ---
 
-## 🤖 Use of AI Tools
-
-As required by §6, the use of an AI assistant (Claude) is declared in the report, including what it produced and what the team verified.
