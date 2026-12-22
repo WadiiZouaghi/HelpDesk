@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# F5 fix: secrets live only in the local, untracked .env (see .env.example).
+.env
+*.env
+!.env.example
+
+# Scanner / DAST outputs
+*.sarif
+reports/
+zap-*.html
+zap-*.json
+
+# Personal study guide (not a deliverable)
+livrables/prive/

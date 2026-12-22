@@ -1,0 +1,11 @@
+# Wraps the ORIGINAL v0 image (built from the v0-vulnerable tag, unchanged) so
+# that it waits for the database: in CI, services start at the same time and
+# v0's start command would otherwise crash before PostgreSQL is ready.
+# Used only by the manual DAST baseline job — never deployed.
+ARG BASE=helpdesk-v0-raw
+FROM ${BASE}
+COPY wait_for_db.py /wait_for_db.py
+# Even the throwaway baseline does not run as root: the application-level flaws
+# under test are unchanged, and no new root container is introduced in CI.
+USER nobody
+CMD ["sh", "-c", "python /wait_for_db.py && flask init-db && flask run --host 0.0.0.0 --port 5000"]

@@ -1,0 +1,27 @@
+# Compliant throwaway pod used by scripts/verify-k8s.ps1 to test network
+# segmentation from INSIDE the namespace. It has no allow rule of its own, so
+# default-deny applies: it must not reach the database nor the Internet.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: netcheck
+  namespace: helpdesk
+  labels: { app.kubernetes.io/name: netcheck }
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: tools
+      image: busybox:1.37
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: ["ALL"] }
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { cpu: 100m, memory: 32Mi }

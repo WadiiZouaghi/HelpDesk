@@ -1,0 +1,74 @@
+# Admission control (§4.5): hardening is MANDATORY in the helpdesk namespace.
+# Kyverno 1.20 format (policies.kyverno.io/v1 ValidatingPolicy, CEL expressions):
+# the legacy kyverno.io ClusterPolicy type no longer accepts create/update.
+# validationActions: [Deny] = a non-compliant workload is REJECTED by the API
+# server; autogen applies the same checks to Deployments, StatefulSets, etc.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: helpdesk-pod-hardening
+  annotations:
+    policies.kyverno.io/title: HelpDesk pod hardening
+    policies.kyverno.io/description: >-
+      Non-root, no privilege escalation, not privileged, read-only root
+      filesystem, all capabilities dropped, CPU/memory limits, pinned image tag.
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: true
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, replicasets, daemonsets, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: helpdesk
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers +
+        (has(object.spec.initContainers) ? object.spec.initContainers : [])
+  validations:
+    - message: "Les conteneurs doivent tourner sans root (runAsNonRoot: true)."
+      expression: >-
+        (has(object.spec.securityContext) && has(object.spec.securityContext.runAsNonRoot) &&
+         object.spec.securityContext.runAsNonRoot == true &&
+         variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.runAsNonRoot) ||
+                                     c.securityContext.runAsNonRoot == true))
+        ||
+        variables.containers.all(c, has(c.securityContext) && has(c.securityContext.runAsNonRoot) &&
+                                    c.securityContext.runAsNonRoot == true)
+
+    - message: "privileged interdit et allowPrivilegeEscalation doit valoir false."
+      expression: >-
+        variables.containers.all(c, has(c.securityContext) &&
+          has(c.securityContext.allowPrivilegeEscalation) &&
+          c.securityContext.allowPrivilegeEscalation == false &&
+          (!has(c.securityContext.privileged) || c.securityContext.privileged == false))
+
+    - message: "Le système de fichiers racine doit être en lecture seule (readOnlyRootFilesystem: true)."
+      expression: >-
+        object.spec.containers.all(c, has(c.securityContext) &&
+          has(c.securityContext.readOnlyRootFilesystem) &&
+          c.securityContext.readOnlyRootFilesystem == true)
+
+    - message: "Toutes les capabilities Linux doivent être retirées (capabilities.drop: [ALL])."
+      expression: >-
+        variables.containers.all(c, has(c.securityContext) && has(c.securityContext.capabilities) &&
+          has(c.securityContext.capabilities.drop) && 'ALL' in c.securityContext.capabilities.drop)
+
+    - message: "Des limites CPU et mémoire sont obligatoires."
+      expression: >-
+        object.spec.containers.all(c, has(c.resources) && has(c.resources.limits) &&
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+
+    - message: "Image sans tag ou avec le tag :latest interdite (version figée obligatoire)."
+      expression: >-
+        variables.containers.all(c, c.image.matches('^.+:[A-Za-z0-9_][A-Za-z0-9_.-]*$') &&
+          !c.image.endsWith(':latest'))

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: helpdesk
+  labels:
+    # Defence in depth: the built-in Pod Security Admission also enforces the
+    # "restricted" profile, on top of the Kyverno policies (k8s/kyverno/).
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

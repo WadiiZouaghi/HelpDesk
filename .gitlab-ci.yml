@@ -1,0 +1,195 @@
+# GitLab CI — HelpDesk DevSecOps pipeline (cahier des charges §4.3 et §4.6)
+#
+#  static_security   SAST (Semgrep) · SCA (Trivy fs) · secrets (Gitleaks) · IaC (Trivy config)
+#        │            ─ les 4 tournent en parallèle, chacun bloque selon SECURITY-POLICY.md
+#  build             image construite puis poussée dans le registre du projet
+#  image_security    scan de l'image (Trivy image) ─ bloquant
+#  dynamic_test      environnement éphémère dédié (PostgreSQL + application, en services CI)
+#                    puis scan DAST authentifié OWASP ZAP ─ bloquant sur les alertes High
+#
+# Jobs manuels « baseline v0 » : reconstruisent l'application d'origine depuis le tag
+# v0-vulnerable et la scannent, pour prouver que le DAST détecte bien les failles.
+
+stages:
+  - static_security
+  - build
+  - image_security
+  - dynamic_test
+
+variables:
+  IMAGE: "$CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA"
+  V0_IMAGE: "$CI_REGISTRY_IMAGE/app:v0-baseline"
+  BLOCKING_SEVERITY: "HIGH,CRITICAL"
+  TRIVY_VERSION: "0.58.1"
+
+# ---------------------------------------------------------------------------
+# 1. SAST — Semgrep
+# ---------------------------------------------------------------------------
+sast:semgrep:
+  stage: static_security
+  # semgrep installé dans une image python standard (root) : l'image officielle
+  # semgrep/semgrep sort en exit 2, sans message, sur les runners partagés GitLab.
+  image: python:3.12-slim
+  variables:
+    SEMGREP_VERSION: "1.97.0"
+  before_script:
+    # setuptools<81 : fournit pkg_resources, importé par opentelemetry (dépendance de semgrep).
+    - pip install --quiet --no-cache-dir --root-user-action=ignore "setuptools<81" "semgrep==$SEMGREP_VERSION"
+  script:
+    # Indicatif : packs communautaires (ne bloque pas si semgrep.dev est injoignable).
+    - semgrep scan --config p/python --config p/flask --config p/security-audit --metrics off || true
+    # Bloquant : règles maison hors-ligne et déterministes (.semgrep.yml).
+    - semgrep scan --config .semgrep.yml --error --sarif --output semgrep.sarif --metrics off
+  artifacts:
+    when: always
+    paths: [semgrep.sarif]
+    expire_in: 2 weeks
+
+# ---------------------------------------------------------------------------
+# 2. SCA — dépendances (HIGH/CRITICAL corrigeables)
+# ---------------------------------------------------------------------------
+sca:trivy-deps:
+  stage: static_security
+  image:
+    name: aquasec/trivy:$TRIVY_VERSION
+    entrypoint: [""]
+  script:
+    - trivy fs --scanners vuln --severity $BLOCKING_SEVERITY --ignore-unfixed
+        --ignorefile .trivyignore --exit-code 1 --format table .
+
+# ---------------------------------------------------------------------------
+# 3. Secrets — Gitleaks sur TOUT l'historique, valeurs caviardées
+# ---------------------------------------------------------------------------
+secrets:gitleaks:
+  stage: static_security
+  image:
+    name: zricethezav/gitleaks:v8.21.2
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"          # historique complet, pas seulement les 20 derniers commits
+  script:
+    # Tout l'historique DU COMMIT testé. Sans --log-opts, gitleaks lit toutes les
+    # branches du clone CI : un secret sur une autre branche ferait échouer celle-ci
+    # (chaque branche est vérifiée par son propre pipeline).
+    - gitleaks git . --log-opts="$CI_COMMIT_SHA" --config .gitleaks.toml --redact --exit-code 1
+        --report-format sarif --report-path gitleaks.sarif --verbose
+  artifacts:
+    when: always
+    paths: [gitleaks.sarif]
+    expire_in: 2 weeks
+
+# ---------------------------------------------------------------------------
+# 4. IaC — Dockerfile + manifestes Kubernetes
+# ---------------------------------------------------------------------------
+iac:trivy-config:
+  stage: static_security
+  image:
+    name: aquasec/trivy:$TRIVY_VERSION
+    entrypoint: [""]
+  script:
+    # k8s/admission-tests contient des charges VOLONTAIREMENT non conformes,
+    # utilisées pour prouver que Kyverno les rejette : exclues du scan.
+    - trivy config --severity $BLOCKING_SEVERITY --skip-dirs k8s/admission-tests
+        --ignorefile .trivyignore --exit-code 1 --format table .
+
+# ---------------------------------------------------------------------------
+# 5a. Build + push de l'image
+# ---------------------------------------------------------------------------
+.docker:
+  image: docker:27.3
+  services:
+    - docker:27.3-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+build:image:
+  extends: .docker
+  stage: build
+  script:
+    - docker build -t "$IMAGE" .
+    - docker push "$IMAGE"
+    - docker save "$IMAGE" -o image.tar
+  artifacts:
+    paths: [image.tar]
+    expire_in: 1 day
+
+# ---------------------------------------------------------------------------
+# 5b. Scan de l'image — bloque sur HIGH/CRITICAL corrigeables, secret, mauvaise config
+# ---------------------------------------------------------------------------
+image_scan:trivy:
+  stage: image_security
+  needs: ["build:image"]
+  image:
+    name: aquasec/trivy:$TRIVY_VERSION
+    entrypoint: [""]
+  script:
+    - trivy image --input image.tar --scanners vuln,secret,misconfig
+        --severity $BLOCKING_SEVERITY --ignore-unfixed
+        --ignorefile .trivyignore --exit-code 1 --format table
+
+# ---------------------------------------------------------------------------
+# 6. DAST — environnement éphémère dédié + scan ZAP authentifié
+#    Les services démarrent l'image qui vient d'être scannée et une base vide.
+#    Secrets éphémères propres au pipeline : l'environnement ne contient que des
+#    données de démonstration et est détruit à la fin du job.
+# ---------------------------------------------------------------------------
+.dast:
+  stage: dynamic_test
+  image: ghcr.io/zaproxy/zaproxy:stable
+  variables:
+    FF_NETWORK_PER_BUILD: "true"   # réseau dédié : app ↔ db ↔ ZAP
+    POSTGRES_DB: helpdesk
+    POSTGRES_USER: helpdesk
+    POSTGRES_PASSWORD: "dast-$CI_PIPELINE_ID"
+    DATABASE_URL: "postgresql://helpdesk:dast-$CI_PIPELINE_ID@db:5432/helpdesk"
+    SECRET_KEY: "ephemeral-$CI_PIPELINE_ID-$CI_COMMIT_SHA"
+    SESSION_COOKIE_SECURE: "false"
+    SEED_DEMO_DATA: "true"
+  before_script:
+    - mkdir -p /zap/wrk
+  after_script:
+    - mkdir -p reports && cp /zap/wrk/zap-* reports/ 2>/dev/null || true
+  artifacts:
+    when: always
+    paths: [reports/]
+    expire_in: 2 weeks
+
+dast:zap:
+  extends: .dast
+  needs: ["build:image", "image_scan:trivy"]
+  services:
+    - { name: "postgres:16", alias: db }
+    - { name: "$IMAGE", alias: app }
+  script:
+    - python3 scripts/dast/run_zap.py --target http://app:5000 --report zap-v1 --mode gate
+
+# ---------------------------------------------------------------------------
+# Baseline v0 (manuel) : l'application d'ORIGINE, rejouée pour prouver la détection.
+# ---------------------------------------------------------------------------
+build:v0-baseline:
+  extends: .docker
+  stage: build
+  when: manual
+  allow_failure: true
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - apk add --no-cache git >/dev/null
+    - git fetch --tags --force --quiet
+    - mkdir v0 && git archive v0-vulnerable | tar -x -C v0
+    - docker build -t helpdesk-v0-raw v0
+    - docker build --build-arg BASE=helpdesk-v0-raw -f scripts/dast/Dockerfile.v0-baseline -t "$V0_IMAGE" scripts/dast
+    - docker push "$V0_IMAGE"
+
+dast:v0-baseline:
+  extends: .dast
+  when: manual
+  allow_failure: true
+  needs: ["build:v0-baseline"]
+  services:
+    - { name: "postgres:16", alias: db }
+    - { name: "$V0_IMAGE", alias: app }
+  script:
+    - python3 scripts/dast/run_zap.py --target http://app:5000 --report zap-v0 --mode expect-findings

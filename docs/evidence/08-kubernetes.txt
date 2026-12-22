@@ -1,0 +1,85 @@
+=== 2026-11-29T13:22:32.5281665+01:00 — vérifications Kubernetes (cluster kind 'devsecops') ===
+
+### 1. Charges en service et durcies
+PS> kubectl -n helpdesk get pods
+    NAME                            READY   STATUS    RESTARTS      AGE     IP               NODE                      NOMINATED NODE   READINESS GATES
+    helpdesk-app-588f5f66f4-crshl   1/1     Running   1 (70s ago)   2m44s   192.168.30.209   devsecops-control-plane   <none>           <none>
+    helpdesk-db-0                   1/1     Running   0             2m44s   192.168.30.211   devsecops-control-plane   <none>           <none>
+PS> securityContext effectif (pod / conteneur)
+    helpdesk-app-588f5f66f4-crshl  runAsNonRoot=true uid=65532 seccomp=RuntimeDefault saToken=false | privEsc=false roRootFS=true drop=["ALL"] limits={"cpu":"500m","memory":"256Mi"}
+    helpdesk-db-0  runAsNonRoot=true uid=999 seccomp=RuntimeDefault saToken=false | privEsc=false roRootFS=true drop=["ALL"] limits={"cpu":"500m","memory":"512Mi"}
+PS> Politique d'admission Kyverno
+    NAME                     AGE     READY
+    helpdesk-pod-hardening   8m42s   true
+PS> Pod Security Admission du namespace
+    {"kubernetes.io/metadata.name":"helpdesk","pod-security.kubernetes.io/audit":"restricted","pod-security.kubernetes.io/enforce":"restricted","pod-security.kubernetes.io/enforce-version":"latest","pod-security.kubernetes.io/warn":"restricted"}
+
+### 2. Contrôle d'admission : charges non durcies REFUSÉES
+PS> kubectl apply -f k8s/admission-tests/bad-deployment.yaml
+    Warning: would violate PodSecurity "restricted:latest": allowPrivilegeEscalation != false (container "web" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "web" must set securityContext.capabilities.drop=["ALL"]), runAsNonRoot != true (pod or container "web" must set securityContext.runAsNonRoot=true), seccompProfile (pod or container "web" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
+    Error from server: error when creating "k8s/admission-tests/bad-deployment.yaml": admission webhook "vpol.validate.kyverno.svc-fail" denied the request: Policy helpdesk-pod-hardening failed: Les conteneurs doivent tourner sans root (runAsNonRoot: true).
+PS> kubectl apply -f k8s/admission-tests/bad-pod.yaml
+    Error from server (Forbidden): error when creating "k8s/admission-tests/bad-pod.yaml": pods "bad-pod" is forbidden: violates PodSecurity "restricted:latest": privileged (container "shell" must not set securityContext.privileged=true), allowPrivilegeEscalation != false (container "shell" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "shell" must set securityContext.capabilities.drop=["ALL"]), runAsNonRoot != true (pod or container "shell" must set securityContext.runAsNonRoot=true), runAsUser=0 (container "shell" must not set runAsUser=0), seccompProfile (pod or container "shell" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
+PS> kubectl -n helpdesk get deploy,pods (rien de créé)
+    (aucune ressource : refus confirmé)
+
+### 3. RBAC au moindre privilège
+PS> kubectl auth can-i patch deployments -n helpdesk --as sa:helpdesk:ci-deployer
+    yes
+PS> kubectl auth can-i get secrets -n helpdesk --as sa:helpdesk:ci-deployer
+    no
+PS> kubectl auth can-i create pods/exec -n helpdesk --as sa:helpdesk:ci-deployer
+    no
+PS> kubectl auth can-i delete deployments -n helpdesk --as sa:helpdesk:ci-deployer
+    no
+PS> kubectl auth can-i list pods -n kube-system --as sa:helpdesk:ci-deployer
+    no
+PS> kubectl auth can-i list pods -n helpdesk --as sa:helpdesk:helpdesk-app
+    no
+PS> kubectl auth can-i get secrets -n helpdesk --as sa:helpdesk:helpdesk-app
+    no
+
+### 4. Segmentation réseau (deny-all puis flux ciblés)
+PS> kubectl -n helpdesk get networkpolicy
+    NAME                                POD-SELECTOR                          AGE
+    allow-dns-egress                    <none>                                2m46s
+    app-allow-egress-to-db              app.kubernetes.io/name=helpdesk-app   2m46s
+    app-allow-http-ingress              app.kubernetes.io/name=helpdesk-app   2m46s
+    app-allow-metrics-from-monitoring   app.kubernetes.io/name=helpdesk-app   2m46s
+    db-allow-ingress-from-app           app.kubernetes.io/name=helpdesk-db    2m46s
+    default-deny-all                    <none>                                2m46s
+PS> netcheck -> db:5432 (pod sans règle d'autorisation : doit échouer)
+    command terminated with exit code 1
+    exit=1 (≠0 = bloqué)
+PS> netcheck -> Internet 1.1.1.1:443 (doit échouer)
+    command terminated with exit code 1
+    exit=1 (≠0 = bloqué)
+PS> app -> db:5432 (flux autorisé : doit réussir)
+    connexion OK
+PS> app -> Internet 1.1.1.1:443 (aucune règle de sortie : doit échouer)
+    Traceback (most recent call last):
+      File "<string>", line 1, in <module>
+        import socket;socket.create_connection(('1.1.1.1',443),3)
+                      ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+      File "/usr/lib/python3.13/socket.py", line 864, in create_connection
+        raise exceptions[0]
+      File "/usr/lib/python3.13/socket.py", line 849, in create_connection
+        sock.connect(sa)
+        ~~~~~~~~~~~~^^^^
+    TimeoutError: timed out
+    command terminated with exit code 1
+    exit=1 (≠0 = bloqué)
+PS> Application toujours joignable depuis l'extérieur : GET http://localhost:8088/healthz
+    {"status":"ok"}
+
+
+### 5. Secrets jamais en clair dans les manifestes
+PS> variables d'environnement du Deployment (références, pas de valeurs)
+    SECRET_KEY <- helpdesk-app/SECRET_KEY
+    DATABASE_URL <- helpdesk-app/DATABASE_URL
+    SESSION_COOKIE_SECURE <- /false
+    SEED_DEMO_DATA <- /true
+PS> kubectl -n helpdesk get secrets
+    NAME           TYPE     DATA   AGE
+    helpdesk-app   Opaque   2      3m3s
+    helpdesk-db    Opaque   1      3m3s

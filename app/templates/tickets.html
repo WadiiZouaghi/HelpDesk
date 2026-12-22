@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Tickets{% endblock %}
+{% block content %}
+<h1>Tickets</h1>
+<form method="get" class="search">
+  <input name="q" value="{{ q }}" placeholder="Rechercher un ticket…" maxlength="100">
+  <button type="submit">Rechercher</button>
+</form>
+{% if q %}
+  {# F2 fix: rendered with Jinja2 auto-escaping (no |safe). #}
+  <p class="muted">Résultats pour : {{ q }}</p>
+{% endif %}
+<table>
+  <thead><tr><th>#</th><th>Titre</th><th>Statut</th><th>Priorité</th><th>Demandeur</th></tr></thead>
+  <tbody>
+  {% for t in tickets %}
+    <tr>
+      <td>{{ t.id }}</td>
+      <td><a href="{{ url_for('tickets.view_ticket', ticket_id=t.id) }}">{{ t.title }}</a></td>
+      <td><span class="badge {{ t.status }}">{{ t.status }}</span></td>
+      <td>{{ t.priority }}</td>
+      <td>{{ t.owner }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="muted">Aucun ticket.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

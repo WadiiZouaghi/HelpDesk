@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: helpdesk-security-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  helpdesk-security.json: |
+    {
+      "uid": "helpdesk-security",
+      "title": "HelpDesk — Sécurité",
+      "tags": ["helpdesk", "security"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "refresh": "10s",
+      "time": { "from": "now-30m", "to": "now" },
+      "panels": [
+        {
+          "type": "stat", "title": "Tentatives d'injection (1 h)",
+          "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "color": { "mode": "thresholds" },
+            "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
+          "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [ { "refId": "A", "expr": "round(sum(increase(helpdesk_security_events_total{event=~\"sqli_attempt|xss_attempt\"}[1h])))" } ]
+        },
+        {
+          "type": "stat", "title": "Échecs de connexion (1 h)",
+          "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "color": { "mode": "thresholds" },
+            "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 5 }, { "color": "red", "value": 10 } ] } } },
+          "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [ { "refId": "A", "expr": "round(sum(increase(helpdesk_security_events_total{event=\"login_failed\"}[1h])))" } ]
+        },
+        {
+          "type": "stat", "title": "Accès refusés (1 h)",
+          "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "color": { "mode": "thresholds" },
+            "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 3 }, { "color": "red", "value": 6 } ] } } },
+          "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [ { "refId": "A", "expr": "round(sum(increase(helpdesk_security_events_total{event=\"access_denied\"}[1h])))" } ]
+        },
+        {
+          "type": "stat", "title": "Rejets CSRF (1 h)",
+          "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "color": { "mode": "thresholds" },
+            "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 } ] } } },
+          "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [ { "refId": "A", "expr": "round(sum(increase(helpdesk_security_events_total{event=\"csrf_failure\"}[1h])))" } ]
+        },
+        {
+          "type": "timeseries", "title": "Événements de sécurité par type (par minute)",
+          "gridPos": { "h": 9, "w": 24, "x": 0, "y": 5 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60 }, "unit": "short" } },
+          "targets": [ { "refId": "A", "legendFormat": "{{event}}", "expr": "sum by (event) (rate(helpdesk_security_events_total[2m]) * 60)" } ]
+        },
+        {
+          "type": "timeseries", "title": "Requêtes HTTP par code de statut (req/s)",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [ { "refId": "A", "legendFormat": "{{status}}", "expr": "sum by (status) (rate(helpdesk_http_requests_total[2m]))" } ]
+        },
+        {
+          "type": "timeseries", "title": "Latence p95 (s)",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "s" } },
+          "targets": [ { "refId": "A", "legendFormat": "p95", "expr": "histogram_quantile(0.95, sum by (le) (rate(helpdesk_http_request_duration_seconds_bucket[5m])))" } ]
+        }
+      ]
+    }

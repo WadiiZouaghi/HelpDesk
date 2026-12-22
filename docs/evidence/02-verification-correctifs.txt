@@ -1,0 +1,14 @@
+
+Faille Contrôle                                               Résultat Détail
+------ --------                                               -------- ------
+F1     Recherche ') OR 1=1-- ne révèle pas les tickets de bob OK       HTTP 200
+F2     Balise <script> renvoyée échappée                      OK       échappée en &lt;script&gt;
+F3     alice ne peut pas lire le ticket #3 de bob             OK       HTTP 403
+F4     Inscription avec role=admin ne donne pas l'accès admin OK       HTTP 403 sur /admin/users
+F5     Aucune SECRET_KEY en dur dans le code                  OK       clé lue dans l'environnement
+F7     En-têtes CSP / X-Frame-Options / nosniff présents      OK       CSP: default-src 'self'; …
+F7     Cookie de session HttpOnly + SameSite=Lax              OK       { HttpOnly,  Path=/,  SameSite=Lax}
+F8     next=//evil.example ignoré après connexion             OK       Location: /tickets
+F9     POST sans jeton CSRF refusé                            OK       HTTP 400
+
+

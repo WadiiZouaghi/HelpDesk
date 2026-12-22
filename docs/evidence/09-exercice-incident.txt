@@ -1,0 +1,23 @@
+=== Exercice de réponse à incident — 2026-11-29T13:32:07.5233944+01:00 — cluster kind, scénario A (injection) ===
+13:31:01  [ATTAQUE] alice (compte compromis simulé) envoie des charges d'injection dans la recherche
+13:31:01  [ATTAQUE] payload ') OR 1=1--                                      -> HTTP 200, X-Request-ID 12bab263db024f5cbeb532940ef5f922
+13:31:01  [ATTAQUE] payload ' UNION SELECT username, password_hash FROM u    -> HTTP 200, X-Request-ID d6729c783b124926bbe373404b13560a
+13:31:01  [ATTAQUE] payload <script>alert(document.cookie)</script>          -> HTTP 200, X-Request-ID c73a7f74bc984b56979bfe9ecc546d42
+13:31:01  [ATTAQUE] tentatives d'accès aux tickets #3 et #4 (appartenant à bob)
+13:31:01  [DÉTECTER] attente de l'alerte HelpdeskInjectionAttempt dans Alertmanager…
+13:31:37  [DÉTECTER] ALERTE HelpdeskInjectionAttempt (critical) event=sqli_attempt depuis 11/29/2026 12:31:21 PM — Tentative d'injection détectée (sqli_attempt)
+13:31:37  [DÉTECTER] ALERTE HelpdeskInjectionAttempt (critical) event=xss_attempt depuis 11/29/2026 12:31:21 PM — Tentative d'injection détectée (xss_attempt)
+13:31:37  [DÉTECTER] 12 événements de sécurité dans les journaux ; extrait corrélé :
+13:31:37  [DÉTECTER]   sqli_attempt user_id=3 param=q path=/tickets request_id=957e790b70cb4858ad69a5ed385eb757
+13:31:37  [DÉTECTER]   xss_attempt user_id=3 param=q path=/tickets request_id=c766dfaa061a4a00bbdb044e8c84fc44
+13:31:37  [DÉTECTER]   access_denied user_id=3 param= path=/tickets/3 request_id=c00aebde2d2a45b1912cd17d611418de
+13:31:37  [DÉTECTER]   access_denied user_id=5 param= path=/admin/users request_id=3776ae8b71414a978b2c8f3cd24b24db
+13:31:37  [DÉTECTER]   csrf_failure user_id=3 param= path=/tickets/1/comments request_id=56f757996d744758aca1e670d4a49f21
+13:31:37  [QUALIFIER] source : user_id=3 (alice) ; requêtes paramétrées -> aucune donnée renvoyée ; 5 accès refusés (IDOR bloqué). Gravité : P2 (attaque active non aboutie).
+13:31:37  [CONTENIR] preuves conservées (journaux exportés), puis rotation de SECRET_KEY = invalidation de toutes les sessions
+13:31:44  [CONTENIR] nouveau Secret appliqué, application redéployée
+13:31:46  [CONTENIR] l'ancien cookie de l'attaquant -> HTTP 302 /login?next=/tickets (session invalidée)
+13:31:46  [ÉRADIQUER] vecteur vérifié fermé : rejeu de scripts/verify-fixes.ps1 contre le cluster
+13:32:05  [ÉRADIQUER] 9 contrôles OK sur 9 (aucune régression)
+13:32:07  [RÉTABLIR] service nominal : /healthz -> {"status":"ok"} ; surveillance du tableau de bord Grafana « HelpDesk — Sécurité »
+13:32:07  [APPRENDRE] action : ajouter une limitation de débit sur /login et router les alertes vers un canal d'astreinte (limites connues du plan)

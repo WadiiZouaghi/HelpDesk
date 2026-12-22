@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Ticket #{{ ticket.id }}{% endblock %}
+{% block content %}
+<h1>#{{ ticket.id }} · {{ ticket.title }}</h1>
+<div class="card">
+  <p><span class="badge {{ ticket.status }}">{{ ticket.status }}</span> · priorité {{ ticket.priority }}</p>
+  <p class="muted">Demandeur : {{ ticket.owner }} · {{ ticket.owner_email }} · {{ ticket.owner_phone }}</p>
+  <p>{{ ticket.description }}</p>
+</div>
+
+{% if session.role in ('agent', 'admin') %}
+<form method="post" action="{{ url_for('tickets.set_status', ticket_id=ticket.id) }}" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <select name="status">
+    {% for s in ('open', 'in_progress', 'closed') %}
+      <option value="{{ s }}" {% if s == ticket.status %}selected{% endif %}>{{ s }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Changer le statut</button>
+</form>
+{% endif %}
+
+<h2>Commentaires</h2>
+{% for c in comments %}
+  <div class="comment">
+    <p class="muted">{{ c.author }} · {{ c.created_at.strftime('%d/%m/%Y %H:%M') }}</p>
+    {# F2 fix: comments are plain text, auto-escaped by Jinja2. #}
+    <div class="body">{{ c.body }}</div>
+  </div>
+{% else %}
+  <p class="muted">Aucun commentaire.</p>
+{% endfor %}
+
+<form method="post" action="{{ url_for('tickets.add_comment', ticket_id=ticket.id) }}" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Ajouter un commentaire <textarea name="body" rows="3" maxlength="5000" required></textarea></label>
+  <button type="submit">Envoyer</button>
+</form>
+{% endblock %}

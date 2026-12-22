@@ -1,0 +1,55 @@
+# Least privilege (§4.5).
+# - The workloads get their own ServiceAccounts with NO permission at all and
+#   no API token mounted: a compromised pod cannot talk to the Kubernetes API.
+# - "ci-deployer" may only roll out the application in its own namespace:
+#   no access to Secrets, no cluster-wide rights, no exec into pods.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: helpdesk-app
+  namespace: helpdesk
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: helpdesk-db
+  namespace: helpdesk
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-deployer
+  namespace: helpdesk
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: helpdesk-deployer
+  namespace: helpdesk
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: helpdesk-deployer
+  namespace: helpdesk
+subjects:
+  - kind: ServiceAccount
+    name: ci-deployer
+    namespace: helpdesk
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: helpdesk-deployer

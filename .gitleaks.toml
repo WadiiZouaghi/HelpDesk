@@ -1,0 +1,15 @@
+# Configuration Gitleaks — étend le jeu de règles par défaut.
+[extend]
+useDefault = true
+
+# Règle maison : attrape la SECRET_KEY applicative en dur (F5),
+# que les règles génériques pourraient manquer.
+[[rules]]
+id = "helpdesk-hardcoded-secret-key"
+description = "SECRET_KEY applicative en dur"
+regex = '''(?i)secret_key\s*=\s*["'][0-9a-f]{16,}["']'''
+tags = ["secret", "F5"]
+
+# Pas d'allowlist sur .env : il DOIT être détecté (démo de blocage).
+# Les valeurs de démonstration (comptes seed) ne sont pas de vrais secrets,
+# mais on ne les masque pas pour garder le scan honnête.

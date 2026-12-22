@@ -1,0 +1,45 @@
+# Règles SAST maison, en complément des packs p/python, p/flask, p/security-audit.
+# Ciblent les failles injectées qui doivent faire échouer l'étape SAST.
+rules:
+  - id: sql-fstring-interpolation
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+      # The report generator quotes the old vulnerable query as text for the PDF
+      # (never executed). Application code stays fully covered.
+      exclude: ["docs/report/"]
+    severity: ERROR
+    message: >
+      Requête SQL construite par interpolation de variable (f-string) : mot-clé SQL
+      suivi d'une insertion {var}. Utiliser des requêtes paramétrées (%s + tuple). Faille F1.
+    # Single-quoted on purpose: a YAML "|" block would append a newline to the
+    # regex and the rule would silently never match.
+    pattern-regex: '(?i)\b(SELECT|INSERT|UPDATE|DELETE|WHERE|ILIKE|LIKE)\b[^"\n]*\{[a-zA-Z_]'
+
+  - id: jinja-safe-filter-on-user-input
+    languages: [generic]
+    paths:
+      include: ["*.html"]
+    severity: ERROR
+    message: >
+      Filtre |safe appliqué à une variable rendue dans un template : désactive
+      l'auto-échappement et ouvre une XSS. Retirer |safe. Faille F2.
+    pattern-regex: '\{\{\s*[a-zA-Z0-9_.]+\s*\|\s*safe\s*\}\}'
+
+  - id: role-from-request-form
+    languages: [python]
+    severity: ERROR
+    message: >
+      Champ de rôle/privilège lu directement depuis la requête (mass assignment).
+      Forcer la valeur côté serveur. Faille F4.
+    patterns:
+      - pattern-either:
+          - pattern: request.form.get("role", ...)
+          - pattern: request.form.get("role")
+          - pattern: request.args.get("role", ...)
+          - pattern: request.json.get("role", ...)
+      # Legitimate case: the admin-only role management endpoint.
+      - pattern-not-inside: |
+          @role_required("admin")
+          def $FUNC(...):
+              ...

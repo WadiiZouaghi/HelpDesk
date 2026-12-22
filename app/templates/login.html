@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Connexion{% endblock %}
+{% block content %}
+<h1>Connexion</h1>
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Nom d'utilisateur <input name="username" required autofocus autocomplete="username"></label>
+  <label>Mot de passe <input name="password" type="password" required autocomplete="current-password"></label>
+  <button type="submit">Se connecter</button>
+</form>
+{% endblock %}

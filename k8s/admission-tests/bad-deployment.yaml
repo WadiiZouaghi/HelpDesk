@@ -1,0 +1,18 @@
+# INTENTIONALLY NON-COMPLIANT Deployment (looks innocent: no securityContext,
+# no limits, :latest image). Must be rejected at creation, not only its pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unhardened-web
+  namespace: helpdesk
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: unhardened-web }
+  template:
+    metadata:
+      labels: { app: unhardened-web }
+    spec:
+      containers:
+        - name: web
+          image: nginx:latest

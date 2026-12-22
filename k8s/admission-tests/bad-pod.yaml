@@ -1,0 +1,16 @@
+# INTENTIONALLY NON-COMPLIANT test workload — must be REJECTED by admission
+# control. Excluded from the IaC scan (trivy --skip-dirs) on purpose.
+#   kubectl apply -f k8s/admission-tests/bad-pod.yaml   ->  denied
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-pod
+  namespace: helpdesk
+spec:
+  containers:
+    - name: shell
+      image: busybox:latest
+      command: ["sleep", "3600"]
+      securityContext:
+        privileged: true
+        runAsUser: 0

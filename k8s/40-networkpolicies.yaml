@@ -1,0 +1,92 @@
+# Network segmentation (§4.5): deny everything by default, THEN open only the
+# flows the application needs. Enforced by Calico (kindnet would ignore them).
+#
+#   internet ──5000──▶ app ──5432──▶ db          app/db ──53──▶ kube-dns
+#   monitoring ──9100──▶ app (metrics)            nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: helpdesk
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: helpdesk
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-allow-http-ingress
+  namespace: helpdesk
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: helpdesk-app }
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 5000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-allow-metrics-from-monitoring
+  namespace: helpdesk
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: helpdesk-app }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports:
+        - { protocol: TCP, port: 9100 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-allow-egress-to-db
+  namespace: helpdesk
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: helpdesk-app }
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: helpdesk-db }
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-allow-ingress-from-app
+  namespace: helpdesk
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: helpdesk-db }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: helpdesk-app }
+      ports:
+        - { protocol: TCP, port: 5432 }

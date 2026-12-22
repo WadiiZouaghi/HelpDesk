@@ -1,0 +1,8 @@
+# Exceptions Trivy — chaque ligne DOIT porter une justification et une échéance.
+# Politique : voir SECURITY-POLICY.md. Une exception sans échéance est interdite.
+#
+# Format : <ID>  # justification — à réévaluer avant AAAA-MM-JJ
+#
+# (Aucune exception active pour l'instant : la base v0 doit faire échouer le pipeline.)
+# Exemple de ce à quoi ressemblerait une dérogation temporaire documentée :
+# CVE-0000-00000  # faux positif confirmé, pas de code appelant — réévaluer avant 2026-02-28

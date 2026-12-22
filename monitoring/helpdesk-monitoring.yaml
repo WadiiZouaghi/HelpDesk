@@ -1,0 +1,62 @@
+# Scrape the application's security metrics (internal port 9100 — allowed only
+# from the monitoring namespace by NetworkPolicy) and alert on attacks (§4.7).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: helpdesk-app
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [helpdesk]
+  selector:
+    matchLabels: { app.kubernetes.io/name: helpdesk-app }
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: helpdesk-security
+  namespace: monitoring
+spec:
+  groups:
+    - name: helpdesk-security
+      rules:
+        - alert: HelpdeskInjectionAttempt
+          expr: sum by (event) (increase(helpdesk_security_events_total{event=~"sqli_attempt|xss_attempt"}[2m])) > 0
+          labels:
+            severity: critical
+            team: security
+          annotations:
+            summary: "Tentative d'injection détectée ({{ $labels.event }})"
+            description: "{{ $value | humanize }} tentative(s) {{ $labels.event }} sur les 2 dernières minutes. Corréler via request_id dans les journaux JSON."
+            runbook: "docs/INCIDENT-RESPONSE.md — scénario A (injection)"
+        - alert: HelpdeskBruteForce
+          expr: sum(increase(helpdesk_security_events_total{event="login_failed"}[5m])) > 10
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            summary: "Rafale d'échecs de connexion"
+            description: "{{ $value | humanize }} échecs de connexion en 5 minutes (force brute / bourrage d'identifiants ?)."
+            runbook: "docs/INCIDENT-RESPONSE.md — scénario B (force brute)"
+        - alert: HelpdeskAccessDeniedSpike
+          expr: sum(increase(helpdesk_security_events_total{event="access_denied"}[5m])) > 5
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            summary: "Accès refusés anormalement nombreux"
+            description: "{{ $value | humanize }} accès refusés en 5 minutes (énumération d'objets / IDOR ?)."
+            runbook: "docs/INCIDENT-RESPONSE.md — scénario C (accès anormal)"
+        - alert: HelpdeskCSRFFailures
+          expr: sum(increase(helpdesk_security_events_total{event="csrf_failure"}[5m])) > 3
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            summary: "Requêtes POST sans jeton CSRF valide"
+            description: "{{ $value | humanize }} requêtes refusées pour jeton CSRF invalide en 5 minutes."
+            runbook: "docs/INCIDENT-RESPONSE.md — scénario C (accès anormal)"

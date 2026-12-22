@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}HelpDesk{% endblock %} · HelpDesk</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <a class="brand" href="{{ url_for('index') }}">HelpDesk</a>
+    <nav>
+      {% if session.user_id %}
+        <a href="{{ url_for('tickets.list_tickets') }}">Tickets</a>
+        <a href="{{ url_for('tickets.new_ticket') }}">Nouveau ticket</a>
+        {% if session.role == 'admin' %}<a href="{{ url_for('admin.users') }}">Utilisateurs</a>{% endif %}
+        <span class="who">{{ session.username }} · {{ session.role }}</span>
+        <a href="{{ url_for('auth.logout') }}">Déconnexion</a>
+      {% else %}
+        <a href="{{ url_for('auth.login') }}">Connexion</a>
+        <a href="{{ url_for('auth.register') }}">Inscription</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <p class="flash {{ category }}">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

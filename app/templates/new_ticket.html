@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Nouveau ticket{% endblock %}
+{% block content %}
+<h1>Nouveau ticket</h1>
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Titre <input name="title" maxlength="200" required></label>
+  <label>Description <textarea name="description" rows="6" maxlength="5000" required></textarea></label>
+  <label>Priorité
+    <select name="priority">
+      <option value="low">Basse</option>
+      <option value="medium" selected>Moyenne</option>
+      <option value="high">Haute</option>
+    </select>
+  </label>
+  <button type="submit">Créer</button>
+</form>
+{% endblock %}
